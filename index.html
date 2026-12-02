@@ -121,7 +121,7 @@ main{padding:0}.paper{box-shadow:none;padding:0;max-width:none}
 @media (prefers-reduced-motion:reduce){.im{animation:none;opacity:1}}
 @media print{#intro{display:none!important}}
 #lock{position:fixed;inset:0;z-index:250;display:flex;align-items:center;justify-content:center;background:var(--bg);padding:16px}
-#lock[hidden]{display:none}
+#lock[hidden]{display:none}#lk{display:none!important}
 #lf{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:22px;width:100%;max-width:360px;display:flex;flex-direction:column;gap:10px;text-align:center}
 #lf img{width:210px;max-width:100%;align-self:center}#lf h2{margin:0;font-size:18px}
 #lf input{font:inherit;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text)}
@@ -464,7 +464,7 @@ function wvBuild(){if(!WV||!WV.on)return;const W=WV;W.on=false;try{W.rec&&W.rec.
  S.filter(x=>x.shot).forEach(x=>r.photos.push({src:x.shot,cap:x.txt?x.sub+' ('+wvTm(x.t)+'): '+x.txt:'Walkthrough view ('+wvTm(x.t)+')',gps:W.gps}));
  wvClose();db.push(r);showD(false);pick(r);save()}
 const EK='whse-dcr-enc-v1',enc=new TextEncoder(),dec=new TextDecoder();
-let vk=null,salt64='',store=null,fails=0,hold=0,idleT,hid=0,eraseArm=false;
+const NOPW='dcr-no-passcode-v1';let NP=0,vk=null,salt64='',store=null,fails=0,hold=0,idleT,hid=0,eraseArm=false;
 const toB64=u=>{const a=new Uint8Array(u);let r='';for(let i=0;i<a.length;i+=8192)r+=String.fromCharCode.apply(null,a.subarray(i,i+8192));return btoa(r)};
 const fromB64=t=>{const b=atob(t),a=new Uint8Array(b.length);for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return a};
 async function derive(pw,salt){const m=await crypto.subtle.importKey('raw',enc.encode(pw),'PBKDF2',false,['deriveKey']);
@@ -475,15 +475,16 @@ idbGet=k=>idbReq('get',k),idbSet=(k,v)=>idbReq('put',k,v),idbDel=k=>idbReq('del'
 async function persist(){let raw=enc.encode(JSON.stringify({r:db,x:fx})),z=0;
   if(window.CompressionStream){try{raw=new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());z=1}catch(e){}}
   const iv=crypto.getRandomValues(new Uint8Array(12)),ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},vk,raw);
-  try{await idbSet('enc',{v:2,s:salt64,i:toB64(iv),c:ct,z});SX.idb=1;SX.sz=ct.byteLength;try{localStorage.removeItem(EK)}catch(e){}}
-  catch(e){SX.idb=0;localStorage.setItem(EK,JSON.stringify({v:1,s:salt64,i:toB64(iv),c:toB64(ct),z}))}}
+  try{await idbSet('enc',{v:2,s:salt64,i:toB64(iv),c:ct,z,np:NP});SX.idb=1;SX.sz=ct.byteLength;try{localStorage.removeItem(EK)}catch(e){}}
+  catch(e){SX.idb=0;localStorage.setItem(EK,JSON.stringify({v:1,s:salt64,i:toB64(iv),c:toB64(ct),z,np:NP}))}}
 const err=t=>{$('#lm').textContent=t;$('#lm').className='err'};
 async function lockInit(){
   $('#lg').src=LOGO;store=null;try{store=await idbGet('enc')||null}catch(e){}if(!store)try{store=JSON.parse(localStorage.getItem(EK)||'null')}catch(e){}SX.idb=!!(store&&store.v===2);
   let legacy=null;try{legacy=localStorage.getItem(K)}catch(e){}
+  if(!store||store.np){NP=1;$('#p1').value=NOPW;$('#p2').value=NOPW;await $('#lf').onsubmit({preventDefault(){}});if(vk)return;NP=0}
   const setup=!store;
   $('#lt').textContent=setup?'Create a passcode':'Unlock reports';
-  $('#lm').className='';$('#lm').textContent=setup?'Choose at least 8 characters. Reports are encrypted with it on this device. If you forget it, the data cannot be recovered.'+(legacy?' Your existing reports will be encrypted.':''):'Enter your passcode to open the reports.';
+  $('#lm').className='';$('#lm').textContent=setup?'Choose at least 8 characters. Reports are encrypted with it on this device. If you forget it, the data cannot be recovered.'+(legacy?' Your existing reports will be encrypted.':''):'Enter your current passcode one last time. It will then be removed.';
   $('#p2').hidden=!setup;$('#lb').textContent=setup?'Create passcode':'Unlock';$('#lw').hidden=setup;$('#lw').textContent='Forgot passcode? Erase all data';eraseArm=false;
   $('#p1').value='';$('#p2').value='';$('#lock').hidden=false;if(!matchMedia('(max-width:820px)').matches)setTimeout(()=>$('#p1').focus(),50)}
 function enter(){$('#lock').hidden=true;$('#p1').value='';$('#p2').value='';
@@ -501,14 +502,15 @@ $('#lf').onsubmit=async e=>{e.preventDefault();if(Date.now()<hold)return;const p
     try{salt64=store.s;const k=await derive(pw,fromB64(store.s)),pt0=await crypto.subtle.decrypt({name:'AES-GCM',iv:fromB64(store.i)},k,typeof store.c==='string'?fromB64(store.c):store.c),pt=store.z?await new Response(new Blob([pt0]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer():pt0;{const o=JSON.parse(dec.decode(pt));if(Array.isArray(o)){db=o;fx=[]}else{db=o.r||[];fx=o.x||[]}}vk=k}
     catch(x){vk=null;fails++;const w=Math.min(30,fails*2);hold=Date.now()+w*1000;err('Wrong passcode. Please wait '+w+' seconds before trying again.');return}
   }
+  if(!NP){try{const s=crypto.getRandomValues(new Uint8Array(16));vk=await derive(NOPW,s);salt64=toB64(s);NP=1;await persist()}catch(x){}}
   fails=0;enter()};
 $('#lw').onclick=()=>{if(!eraseArm){eraseArm=true;$('#lw').textContent='Click again to permanently erase all reports';return}
   try{localStorage.removeItem(EK);localStorage.removeItem(K)}catch(e){}db=[];fx=[];idbDel('enc').catch(()=>{}).then(lockInit)};
 async function lockNow(){if(vk){clearTimeout(tm);try{await persist()}catch(e){}}
   vk=null;db=[];fx=[];cur=null;$('#fxc').innerHTML='';$('#fx').hidden=true;clearTimeout(idleT);$('#form').innerHTML='';$('#dash').innerHTML='';$('#bx').hidden=true;BJ=[];$('#list').innerHTML='';$('#ttl').textContent='Locked';document.body.classList.remove('nav');lockInit()}
-function arm(){clearTimeout(idleT);idleT=setTimeout(()=>{if(vk)lockNow()},300000)}
+function arm(){if(NP)return;clearTimeout(idleT);idleT=setTimeout(()=>{if(vk)lockNow()},300000)}
 ['pointerdown','keydown','touchstart'].forEach(ev=>addEventListener(ev,()=>{if(vk)arm()},{passive:true}));
-document.addEventListener('visibilitychange',()=>{if(document.hidden)hid=Date.now();else if(vk&&Date.now()-hid>120000)lockNow()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)hid=Date.now();else if(vk&&!NP&&Date.now()-hid>120000)lockNow()});
 $('#lk').onclick=lockNow;
 /* ===== Dashboard, project summary, batch PDF export ===== */
 const D={per:'all',pj:'',a:'',b:'',q:'',st:'',pm:'',co:'',sort:'name',view:''},iss=r=>r.unsafe==='Describe'||r.envi==='Describe',fl=r=>r.qc.filter(q=>q.res==='Fail').length,PN=r=>(r.project||'').trim()||'No project',ST=['Active','Completed','On Hold','Delayed','Pending','Requires Attention'],M=40,NV=[20,40,75];
@@ -748,7 +750,7 @@ function fxr(){if(!vk)return;fxSync();const c=$('#fxc'),T=SX.tab,L=['task','issu
  else h+=`<div class="cd"><h4>Export report (project filter above applies)</h4><div class="dt"><select data-x="rp">${REP.map(([v,l])=>`<option value="${v}"${SX.rp===v?' selected':''}>${l}</option>`).join('')}</select><button class="p" data-a="pdf">PDF</button><button data-a="docx">Word (.docx)</button><button data-a="xlsx">Excel (.xlsx)</button></div><small>PDF includes the selected photographs with captions. Word and Excel include the tables and photo references/captions; photographs are not embedded in those two formats.</small></div>
 <div class="cd"><h4>Backup, restore and delete</h4><div class="dt"><button data-a="bk">Backup site documentation</button><button data-a="rst">Restore from backup</button><input type="file" id="fxrs" accept=".json" hidden><button class="d" data-a="delpj"${SX.pj?'':' disabled'}>${dl('pj')||'Delete all records and photos for selected project'}</button></div><small>Backup files are not encrypted; store them securely.</small></div>
 <div class="cd"><h4>Storage</h4><div id="fxsp">${fxSplit()}</div><div class="dt"><button data-a="meas">Measure exact free space</button></div><div class="dt"><button data-a="cmp" data-lv="s">Compress all photos (standard)</button><button data-a="cmp" data-lv="m">Compress all photos (maximum)</button></div><small>Reports are saved compressed and encrypted in the browser's IndexedDB, which allows far more space than the old 5 MB limit (the browser sets the exact limit). Compressing photos lowers their resolution permanently in this app: standard = 1000 px, maximum = 800 px, stronger JPEG compression. Download any originals you need first.</small></div>
-<div class="cd"><h4>Privacy and security</h4><p>Records and photographs stay in this browser on this device, encrypted with your passcode. Nothing is uploaded, and no AI or outside service receives project information. The one exception is the optional voice button, which uses your browser's speech service (a notice appears before first use). Suggested wording is produced by simple rules from text you enter; it does not analyse the image. Local browser storage cannot fully protect against a compromised or shared device, browser vulnerabilities, or someone who knows your passcode. Storage space is limited, so back up regularly.</p></div>`;
+<div class="cd"><h4>Privacy and security</h4><p>Records and photographs stay in this browser on this device, without a passcode. Nothing is uploaded, and no AI or outside service receives project information. The one exception is the optional voice button, which uses your browser's speech service (a notice appears before first use). Suggested wording is produced by simple rules from text you enter; it does not analyse the image. Local browser storage cannot fully protect against a compromised or shared device, browser vulnerabilities, or someone who knows your passcode. Storage space is limited, so back up regularly.</p></div>`;
  c.innerHTML=h}
 fxe.addEventListener('input',e=>{const t=e.target,r=t.dataset.f&&fx.find(x=>x.id===t.dataset.id);if(r)fxSet(r,t.dataset.f,t)});
 fxe.addEventListener('change',async e=>{const t=e.target,d=t.dataset;
